@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SimplifyData • Internal Team</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <style>
+        body { background: #e2dfdf; color: #e0e0e0; font-family: system-ui, sans-serif; }
+        h1, h2 { font-weight: 600; letter-spacing: -0.03em; }
+        .card { background: #414040; border: 1px solid #333; border-radius: 12px; }
+        .nav-tabs .nav-link { color: #aaa; }
+        .nav-tabs .nav-link.active { background: #1a1a1a; color: #4ade80; border-color: #4ade80; }
+        .table { --bs-table-bg: #1a1a1a; --bs-table-color: #e0e0e0; }
+        .alert { border-radius: 8px; }
+        .preview { max-height: 300px; overflow: auto; }
+    </style>
+</head>
+<body class="py-4">
+<div class="container">
+
+    <div class="text-center mb-4">
+        <h1 class="text-success">SimplifyData</h1>
+        <p class="text-muted">Internal Team Data Analysis Platform • Robust Data Reader</p>
+    </div>
+
+    <div class="card p-4 mb-4">
+        <input type="file" id="fileInput" accept=".csv" class="form-control mb-3">
+        <div class="form-check form-switch mb-2">
+            <input class="form-check-input" type="checkbox" id="autoDetect" checked>
+            <label class="form-check-label" for="autoDetect">Auto-detect delimiter</label>
+        </div>
+        <button onclick="resetData()" class="btn btn-outline-light btn-sm">Reset Data</button>
+    </div>
+
+    <div id="message" class="alert alert-info d-none"></div>
+
+    <div id="mainContent" class="d-none">
+
+        <ul class="nav nav-tabs mb-4" id="tabs">
+            <li class="nav-item"><a class="nav-link active" data-tab="data">Data</a></li>
+            <li class="nav-item"><a class="nav-link" data-tab="stats">Statistics</a></li>
+            <li class="nav-item"><a class="nav-link" data-tab="visualize">Visualize</a></li>
+            <li class="nav-item"><a class="nav-link" data-tab="correlation">Correlation</a></li>
+            <li class="nav-item"><a class="nav-link" data-tab="forecast">Forecast</a></li>
+        </ul>
+
+        <!-- Data Tab -->
+        <div id="tab-data" class="tab-pane">
+            <div class="card p-3">
+                <input type="text" id="searchInput" class="form-control mb-3" placeholder="Search...">
+                <div class="table-responsive preview">
+                    <table id="dataTable" class="table table-dark table-striped"></table>
+                </div>
+                <small class="text-muted">Showing first 150 rows</small>
+            </div>
+        </div>
+
+        <!-- Statistics Tab -->
+        <div id="tab-stats" class="tab-pane d-none">
+            <div class="card p-4">
+                <h5>Column Statistics</h5>
+                <select id="statColumn" class="form-select mb-3" onchange="showColumnStats()"></select>
+                <div id="statsDisplay" class="row g-3"></div>
+            </div>
+        </div>
+
+        <!-- Visualize Tab -->
+        <div id="tab-visualize" class="tab-pane d-none">
+            <div class="card p-4">
+                <div class="row g-3 mb-4">
+                    <div class="col-md-4">
+                        <label>X Axis</label>
+                        <select id="xAxis" class="form-select"></select>
+                    </div>
+                    <div class="col-md-4">
+                        <label>Y Axis</label>
+                        <select id="yAxis" class="form-select"></select>
+                    </div>
+                    <div class="col-md-4">
+                        <label>Chart Type</label>
+                        <select id="chartType" class="form-select">
+                            <option value="line">Line</option>
+                            <option value="bar">Bar</option>
+                            <option value="scatter">Scatter</option>
+                        </select>
+                    </div>
+                </div>
+                <button onclick="renderChart()" class="btn btn-success w-100 mb-3">Render Chart</button>
+                <canvas id="mainChart"></canvas>
+            </div>
+        </div>
+
+        <!-- Correlation Tab -->
+        <div id="tab-correlation" class="tab-pane d-none">
+            <div class="card p-4">
+                <h5>Correlation Matrix</h5>
+                <div id="corrTable" class="table-responsive"></div>
+            </div>
+        </div>
+
+        <!-- Forecast Tab -->
+        <div id="tab-forecast" class="tab-pane d-none">
+            <div class="card p-4">
+                <h5>Linear Trend Forecast</h5>
+                <select id="forecastColumn" class="form-select mb-3" onchange="runForecast()"></select>
+                <div id="forecastResult" class="mb-4"></div>
+                <canvas id="forecastChart"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// ==================== ROBUST CSV PARSER ====================
+function robustParseCSV(csvText, autoDetect = true) {
+    let delimiter = ',';
+    
+    if (autoDetect) {
+        const firstLine = csvText.split('\n')[0];
+        const commaCount = (firstLine.match(/,/g) || []).length;
+        const semicolonCount = (firstLine.match(/;/g) || []).length;
+        const tabCount = (firstLine.match(/\t/g) || []).length;
+        
+        if (semicolonCount > commaCount) delimiter = ';';
+        else if (tabCount > commaCount) delimiter = '\t';
+    }
+
+    const lines = csvText.trim().split('\n');
+    if (lines.length < 2) throw new Error("File appears to be empty or invalid.");
+
+    // Parse header
+    headers = parseLine(lines[0], delimiter);
+    
+    dataset = [];
+    for (let i = 1; i < lines.length; i++) {
+        if (!lines[i].trim()) continue;
+        const values = parseLine(lines[i], delimiter);
+        const row = {};
+        headers.forEach((header, idx) => {
+            row[header] = values[idx] !== undefined ? values[idx].trim() : '';
+        });
+        dataset.push(row);
+    }
+    
+    // Clean headers
+    headers = headers.map(h => 
+        h.toLowerCase().trim()
+         .replace(/\s+/g, '_')
+         .replace(/[^a-z0-9_]/g, '')
+    );
+    
+    // Rebuild rows with cleaned headers
+    dataset = dataset.map(row => {
+        const newRow = {};
+        Object.keys(row).forEach((oldKey, i) => {
+            newRow[headers[i]] = row[oldKey];
+        });
+        return newRow;
+    });
+}
+
+function parseLine(line, delimiter) {
+    const result = [];
+    let current = '';
+    let inQuotes = false;
+    
+    for (let i = 0; i < line.length; i++) {
+        const char = line[i];
+        if (char === '"') {
+            inQuotes = !inQuotes;
+        } else if (char === delimiter && !inQuotes) {
+            result.push(current);
+            current = '';
+        } else {
+            current += char;
+        }
+    }
+    result.push(current);
+    return result;
+}
+
+// ==================== GLOBAL VARIABLES ====================
+let dataset = [];
+let headers = [];
+let chartInstance = null;
+let forecastChartInstance = null;
+
+// ==================== UTILITIES ====================
+function getNumericColumns() {
+    return headers.filter(col => {
+        return dataset.every(row => {
+            const val = row[col];
+            return val === '' || val === null || !isNaN(parseFloat(val));
+        });
+    });
+}
+
+function showMessage(text, type = 'success') {
+    const msg = document.getElementById('message');
+    msg.textContent = text;
+    msg.className = `alert alert-${type}`;
+    msg.classList.remove('d-none');
+    setTimeout(() => msg.classList.add('d-none'), 7000);
+}
+
+// ==================== RENDER TABLE ====================
+function renderDataTable(filtered = null) {
+    const data = filtered || dataset;
+    let html = '<thead><tr>';
+    headers.forEach(h => html += `<th>${h}</th>`);
+    html += '</tr></thead><tbody>';
+
+    data.slice(0, 150).forEach(row => {
+        html += '<tr>';
+        headers.forEach(h => {
+            html += `<td>${row[h] !== undefined ? row[h] : ''}</td>`;
+        });
+        html += '</tr>';
+    });
+    html += '</tbody>';
+    document.getElementById('dataTable').innerHTML = html;
+}
+
+// ==================== STATISTICS ====================
+function showColumnStats() {
+    const col = document.getElementById('statColumn').value;
+    if (!col) return;
+
+    const values = dataset.map(row => parseFloat(row[col])).filter(v => !isNaN(v));
+    if (values.length === 0) {
+        document.getElementById('statsDisplay').innerHTML = '<div class="col-12 text-warning">No numeric values found.</div>';
+        return;
+    }
+
+    const mean = (values.reduce((a,b)=>a+b,0)/values.length).toFixed(4);
+    const sorted = [...values].sort((a,b)=>a-b);
+    const median = sorted.length % 2 === 0 
+        ? ((sorted[sorted.length/2-1] + sorted[sorted.length/2])/2).toFixed(4)
+        : sorted[Math.floor(sorted.length/2)].toFixed(4);
+    const minv = Math.min(...values).toFixed(4);
+    const maxv = Math.max(...values).toFixed(4);
+    const std = Math.sqrt(values.reduce((a,b)=>a + Math.pow(b - parseFloat(mean), 2), 0) / values.length).toFixed(4);
+
+    let html = `
+        <div class="col-md-2"><strong>Mean</strong><br>${mean}</div>
+        <div class="col-md-2"><strong>Median</strong><br>${median}</div>
+        <div class="col-md-2"><strong>Min</strong><br>${minv}</div>
+        <div class="col-md-2"><strong>Max</strong><br>${maxv}</div>
+        <div class="col-md-2"><strong>Std Dev</strong><br>${std}</div>
+        <div class="col-md-2"><strong>Count</strong><br>${values.length}</div>
+    `;
+    document.getElementById('statsDisplay').innerHTML = html;
+}
+
+// ==================== CHARTS ====================
+function renderChart() {
+    const x = document.getElementById('xAxis').value;
+    const y = document.getElementById('yAxis').value;
+    const type = document.getElementById('chartType').value;
+
+    if (!y) return showMessage("Please select Y axis", "warning");
+
+    const labels = dataset.map(r => r[x] || '');
+    const values = dataset.map(r => parseFloat(r[y]) || 0);
+
+    if (chartInstance) chartInstance.destroy();
+
+    chartInstance = new Chart(document.getElementById('mainChart'), {
+        type: type,
+        data: {
+            labels: labels.slice(0, 100),
+            datasets: [{
+                label: y,
+                data: values.slice(0, 100),
+                borderColor: '#4ade80',
+                backgroundColor: type === 'bar' ? '#4ade80' : 'rgba(74,222,128,0.3)',
+                tension: 0.3
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { labels: { color: '#ddd' }} },
+            scales: { x: { ticks: { color: '#aaa' }}, y: { ticks: { color: '#aaa' }} }
+        }
+    });
+}
+
+// ==================== CORRELATION ====================
+function renderCorrelation() {
+    const numCols = getNumericColumns();
+    if (numCols.length < 2) {
+        document.getElementById('corrTable').innerHTML = "<p class='text-warning'>At least 2 numeric columns required.</p>";
+        return;
+    }
+
+    let html = '<table class="table table-dark"><thead><tr><th></th>';
+    numCols.forEach(c => html += `<th>${c}</th>`);
+    html += '</tr></thead><tbody>';
+
+    numCols.forEach((c1, i) => {
+        html += `<tr><th>${c1}</th>`;
+        numCols.forEach((c2, j) => {
+            if (i === j) html += '<td class="text-success">1.000</td>';
+            else {
+                const corr = calculatePearson(c1, c2);
+                const cls = corr > 0.5 ? 'text-success' : corr < -0.3 ? 'text-danger' : '';
+                html += `<td class="${cls}">${corr.toFixed(3)}</td>`;
+            }
+        });
+        html += '</tr>';
+    });
+    html += '</tbody></table>';
+    document.getElementById('corrTable').innerHTML = html;
+}
+
+function calculatePearson(col1, col2) {
+    const x = dataset.map(r => parseFloat(r[col1])).filter(v => !isNaN(v));
+    const y = dataset.map(r => parseFloat(r[col2])).filter(v => !isNaN(v));
+    if (x.length < 2 || x.length !== y.length) return 0;
+
+    const mx = x.reduce((a,b)=>a+b,0)/x.length;
+    const my = y.reduce((a,b)=>a+b,0)/y.length;
+    let num = 0, dx2 = 0, dy2 = 0;
+    for (let i = 0; i < x.length; i++) {
+        const dx = x[i] - mx;
+        const dy = y[i] - my;
+        num += dx * dy;
+        dx2 += dx*dx;
+        dy2 += dy*dy;
+    }
+    return dx2 && dy2 ? num / Math.sqrt(dx2 * dy2) : 0;
+}
+
+// ==================== FORECAST ====================
+function runForecast() {
+    const col = document.getElementById('forecastColumn').value;
+    if (!col) return;
+
+    const values = dataset.map(r => parseFloat(r[col])).filter(v => !isNaN(v));
+    if (values.length < 5) {
+        document.getElementById('forecastResult').innerHTML = `<p class="text-warning">Need at least 5 data points.</p>`;
+        return;
+    }
+
+    const n = values.length;
+    let sx = 0, sy = 0, sxy = 0, sx2 = 0;
+    for (let i = 0; i < n; i++) {
+        sx += i; sy += values[i]; sxy += i*values[i]; sx2 += i*i;
+    }
+    const slope = (n*sxy - sx*sy) / (n*sx2 - sx*sx);
+    const intercept = (sy - slope*sx) / n;
+
+    const trend = slope > 0 ? "Upward 📈" : "Downward 📉";
+    const nextVal = (intercept + slope * n).toFixed(3);
+
+    document.getElementById('forecastResult').innerHTML = `
+        <strong>Column:</strong> ${col}<br>
+        <strong>Trend:</strong> ${trend} (slope = ${slope.toFixed(4)})<br>
+        <strong>Predicted next value:</strong> <span class="text-success">${nextVal}</span>
+    `;
+
+    const future = [];
+    for (let i = 0; i < 10; i++) future.push(intercept + slope * (n + i));
+
+    if (forecastChartInstance) forecastChartInstance.destroy();
+    forecastChartInstance = new Chart(document.getElementById('forecastChart'), {
+        type: 'line',
+        data: { labels: Array.from({length:10},(_,i)=>`t+${i+1}`), datasets: [{ label:'Forecast', data:future, borderColor:'#60a5fa', tension:0.4 }] },
+        options: { responsive:true, plugins:{legend:{labels:{color:'#ddd'}}} }
+    });
+}
+
+// ==================== TAB SWITCHING ====================
+document.querySelectorAll('#tabs a').forEach(tab => {
+    tab.addEventListener('click', function(e) {
+        e.preventDefault();
+        document.querySelectorAll('.tab-pane').forEach(p => p.classList.add('d-none'));
+        document.getElementById('tab-' + this.getAttribute('data-tab')).classList.remove('d-none');
+        document.querySelectorAll('#tabs a').forEach(t => t.classList.remove('active'));
+        this.classList.add('active');
+
+        if (this.getAttribute('data-tab') === 'correlation') renderCorrelation();
+        if (this.getAttribute('data-tab') === 'forecast') {
+            const sel = document.getElementById('forecastColumn');
+            sel.innerHTML = '';
+            getNumericColumns().forEach(c => {
+                const o = document.createElement('option');
+                o.value = c; o.textContent = c;
+                sel.appendChild(o);
+            });
+        }
+    });
+});
+
+// ==================== FILE UPLOAD (Stronger) ====================
+document.getElementById('fileInput').addEventListener('change', function(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = function(ev) {
+        try {
+            const autoDetect = document.getElementById('autoDetect').checked;
+            robustParseCSV(ev.target.result, autoDetect);
+
+            // Populate selects
+            const xSel = document.getElementById('xAxis');
+            const ySel = document.getElementById('yAxis');
+            const statSel = document.getElementById('statColumn');
+
+            xSel.innerHTML = ySel.innerHTML = statSel.innerHTML = '';
+
+            headers.forEach(h => {
+                const opt = document.createElement('option');
+                opt.value = h; opt.textContent = h;
+                xSel.appendChild(opt.cloneNode(true));
+                ySel.appendChild(opt.cloneNode(true));
+            });
+
+            getNumericColumns().forEach(col => {
+                const opt = document.createElement('option');
+                opt.value = col; opt.textContent = col;
+                statSel.appendChild(opt);
+            });
+
+            renderDataTable();
+            document.getElementById('mainContent').classList.remove('d-none');
+            showMessage(`Successfully loaded ${dataset.length} rows × ${headers.length} columns`, 'success');
+
+        } catch (err) {
+            showMessage(`Failed to read file: ${err.message}`, 'danger');
+            console.error(err);
+        }
+    };
+    reader.readAsText(file);
+});
+
+function resetData() {
+    dataset = []; headers = [];
+    document.getElementById('mainContent').classList.add('d-none');
+    showMessage("Data has been cleared.", "info");
+}
+
+// Search
+document.getElementById('searchInput').addEventListener('input', function() {
+    const term = this.value.toLowerCase();
+    const filtered = dataset.filter(row => 
+        Object.values(row).some(v => String(v).toLowerCase().includes(term))
+    );
+    renderDataTable(filtered);
+});
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
