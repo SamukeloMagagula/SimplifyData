@@ -24,6 +24,20 @@ let _pdfTables    = [];
 let chartInstance         = null;
 let forecastChartInstance = null;
 
+// ─────────────────────────────────────────────
+// HTML ESCAPE — used anywhere user-supplied file
+// content (sheet names, column headers, cell values,
+// filenames) is interpolated into innerHTML
+// ─────────────────────────────────────────────
+function escapeHtml(v) {
+    return String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 // Configure PDF.js worker (CDN-matched version)
 if (typeof pdfjsLib !== 'undefined') {
     pdfjsLib.GlobalWorkerOptions.workerSrc =
@@ -203,7 +217,7 @@ function showSheetPicker(wb) {
         const card = document.createElement('div');
         card.className = 'picker-card';
         card.innerHTML = `
-            <div class="picker-name">${name}</div>
+            <div class="picker-name">${escapeHtml(name)}</div>
             <div class="picker-sub">~${rows} rows · ${cols} columns</div>
         `;
         card.onclick = () => {
@@ -303,8 +317,8 @@ function showXMLPicker(paths) {
         const card = document.createElement('div');
         card.className = 'picker-card';
         card.innerHTML = `
-            <div class="picker-name">&lt;${p.tag}&gt;</div>
-            <div class="picker-sub">${p.count} records · ${p.keys.slice(0, 4).join(', ')}${p.keys.length > 4 ? '…' : ''}</div>
+            <div class="picker-name">&lt;${escapeHtml(p.tag)}&gt;</div>
+            <div class="picker-sub">${p.count} records · ${escapeHtml(p.keys.slice(0, 4).join(', '))}${p.keys.length > 4 ? '…' : ''}</div>
         `;
         card.onclick = () => {
             wrap.style.display = 'none';
@@ -539,7 +553,7 @@ function updateBadge() {
 
 function updateSidebarMeta() {
     document.getElementById('sidebarMeta').innerHTML = `
-        <span class="meta-label">${fileName}</span>
+        <span class="meta-label">${escapeHtml(fileName)}</span>
         <span class="meta-rows">${dataset.length.toLocaleString()} rows · ${headers.length} cols</span>
     `;
 }
@@ -564,12 +578,12 @@ function columnValues(col) {
 function renderDataTable(filtered) {
     const data = filtered || dataset;
     let html   = '<thead><tr>';
-    headers.forEach(h => { html += `<th>${h}</th>`; });
+    headers.forEach(h => { html += `<th>${escapeHtml(h)}</th>`; });
     html += '</tr></thead><tbody>';
     data.slice(0, 150).forEach(row => {
         html += '<tr>';
         headers.forEach(h => {
-            const v = row[h] ?? '';
+            const v = escapeHtml(row[h] ?? '');
             html += `<td title="${v}">${v}</td>`;
         });
         html += '</tr>';
@@ -717,10 +731,10 @@ function renderCorrelation() {
         return;
     }
     let html = '<table class="corr-table"><thead><tr><th></th>';
-    numCols.forEach(c => { html += `<th>${c}</th>`; });
+    numCols.forEach(c => { html += `<th>${escapeHtml(c)}</th>`; });
     html += '</tr></thead><tbody>';
     numCols.forEach(c1 => {
-        html += `<tr><th>${c1}</th>`;
+        html += `<tr><th>${escapeHtml(c1)}</th>`;
         numCols.forEach(c2 => {
             const self = c1 === c2;
             const r    = self ? 1 : pearson(c1, c2);
@@ -774,7 +788,7 @@ function runForecast() {
     const r2 = ss_tot ? 1 - ss_res/ss_tot : 0;
 
     el.innerHTML = `
-        <strong>Column:</strong> ${col}<br>
+        <strong>Column:</strong> ${escapeHtml(col)}<br>
         <strong>Trend:</strong> ${slope > 0 ? '↑ Upward' : '↓ Downward'} &nbsp;|&nbsp; slope = ${slope.toFixed(4)}<br>
         <strong>R²:</strong> ${r2.toFixed(4)}<br>
         <strong>Next predicted value:</strong> <span class="forecast-val">${nextVal.toFixed(3)}</span>
@@ -830,7 +844,7 @@ function buildFileCard(r, showLoad = true) {
     const badge = TYPE_BADGE_HTML[r.fileType] || '';
     return `
         <div class="file-card">
-            <div class="file-card-name">${r.fileName}</div>
+            <div class="file-card-name">${escapeHtml(r.fileName)}</div>
             <div class="file-card-meta" style="margin-top:4px">
                 <span>${r.rowCount.toLocaleString()} rows</span> ·
                 <span>${r.colCount} cols</span> ·
@@ -856,7 +870,7 @@ async function renderHistory() {
         }
         el.innerHTML = records.map(r => buildFileCard(r)).join('');
     } catch (err) {
-        el.innerHTML = `<p class="muted-note">Error: ${err.message}</p>`;
+        el.innerHTML = `<p class="muted-note">Error: ${escapeHtml(err.message)}</p>`;
     }
 }
 
